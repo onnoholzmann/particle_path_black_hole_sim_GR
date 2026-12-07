@@ -17,7 +17,7 @@ w, h = 1280, 720
 
 attractor_mass = 1
 attractors = [Attractor(attractor_mass, (w/2, h/2), a/100, convert_a=True) for a in range(-99, 100)]
-r_init = 175
+r_init = 125
 orbiters = [Relative_object(attractor, (r_init, 0, np.pi/2), (-0.000002, 0.0004, 0), False) for attractor in attractors]
 # orbiters = [Relative_object(attractor, (200, 0, np.pi/2), (0, 0, 0), True) for attractor in attractors]
 orbiters_cache = []
@@ -822,3 +822,42 @@ if __name__ == "__main__":
   ax_rtol_prec.legend()
   
   plt.show()
+
+  def r_min_max(cache, refine=True):
+    """
+    Periapsis / apoapsis from one orbiter cache.
+    cache = orbiters_cache[i]  ->  [[pos, speed], ...],  pos = [r, phi, theta]
+
+    refine=True fits a parabola through the 3 samples around each extremum,
+    so the result does not depend on the t_eval spacing (10 s here).
+    Returns (r_peri, r_apo), averaged over all radial periods.
+    """
+    r = np.array([e[0][0] for e in cache], dtype=float)
+    span = float(np.max(r) - np.min(r))
+    if span < 1e-9:                      # (near-)circular orbit
+        return float(np.mean(r)), float(np.mean(r))
+
+    dist = max(2, len(r) // 50)
+    prom = 0.25 * span
+    peri, _ = find_peaks(-r, distance=dist, prominence=prom)
+    apo,  _ = find_peaks( r, distance=dist, prominence=prom)
+
+    def vertex_value(idx):
+        vals = []
+        for p in idx:
+            if refine and 0 < p < len(r) - 1:
+                y0, y1, y2 = r[p-1], r[p], r[p+1]
+                den = y0 - 2*y1 + y2
+                if abs(den) > 1e-30:
+                    d = 0.5 * (y0 - y2) / den      # sub-sample offset
+                    vals.append(y1 - 0.25*(y0 - y2)*d)
+                    continue
+            vals.append(r[p])
+        return float(np.mean(vals)) if vals else float("nan")
+
+    return vertex_value(peri), vertex_value(apo)
+  print("min, max r:", r_min_max(orbiters_cache[99]))
+  i = 99
+  r_arr   = np.array([e[0][0] for e in orbiters_cache[i]])
+  phi_arr = np.array([e[0][1] for e in orbiters_cache[i]])
+  print("precessie (rad):", calc_precession(r_arr, phi_arr, t=t_eval)[2])
